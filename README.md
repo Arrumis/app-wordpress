@@ -7,9 +7,15 @@
 
 ```bash
 cp .env.example .env.local
+vim .env.local
+python3 scripts/init-secrets.py
 ./scripts/init-data-dirs.sh
 docker compose --env-file .env.local up -d
 ```
+
+保存先を設定してから新規DBの認証情報を生成します。単体で導入する場合は、
+先に `PROXY_NETWORK_NAME` で指定した外部 Docker ネットワークを用意します。
+親インストーラで導入する場合は、リバースプロキシのネットワーク作成手順を使用します。
 
 ブラウザで開く画面:
 
@@ -38,7 +44,7 @@ docker compose --env-file .env.local exec wordpress php -v
 `.env.example` は公開用の見本です。実際の値は `.env.local` に書きます。
 
 - `HOST_DATA_DIR`: ブログ本体とデータベースを置く場所です。
-- `WORDPRESS_DB_PASSWORD` と `MYSQL_PASSWORD`: 同じ値にします。
+- `WORDPRESS_DB_PASSWORD`: WordPress の接続パスワードです。Compose が同じ値を MariaDB の `MYSQL_PASSWORD` に渡します。
 - `MYSQL_ROOT_PASSWORD`: データベース管理者のパスワードです。必ず変更します。
 - `APP_BIND_ADDRESS` と `DB_BIND_ADDRESS`: 既定の `127.0.0.1` のまま使い、
   ブログとデータベースをホスト外部へ直接公開しません。
@@ -58,7 +64,7 @@ docker compose --env-file .env.local exec wordpress php -v
 
 - `.env.local`
 - `data/html/`
-- `data/db/`
+- `data/db_data/`
 
 既存環境から移す場合は、旧 `wp` ディレクトリを `HOST_DATA_DIR` に指定します。
 
@@ -68,18 +74,21 @@ docker compose --env-file .env.local exec wordpress php -v
 ブログの`html`はファイルコピーで移せますが、データベースはダンプで移す方が安全です。
 
 ```bash
-docker exec wp-mariadb-20250920 sh -lc \
-  'mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --quick --routines --triggers --events --databases "wp-db"' \
-  > /tmp/wp-db.sql
+(
+  umask 077
+  docker compose --env-file .env.local exec -T db sh -c \
+    'exec mariadb-dump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction --quick --routines --triggers --events --databases "$MYSQL_DATABASE"' \
+    > wordpress.sql
+)
 ```
 
-移行先で取り込みます。
+移行先の `.env.local` の DB 名をダンプ元とそろえ、空の移行先へ取り込みます。
 
 ```bash
-./scripts/restore-db-dump.sh --dump /tmp/wp-db.sql --reset-db-data
+./scripts/restore-db-dump.sh --dump /path/to/wordpress.sql
 ```
 
-`--reset-db-data`はデータベース保存先だけを消して入れ直します。ブログの`html`は消しません。
+`--reset-db-data` は既存のDB保存先を消して入れ直す場合のオプションです。
 
 ## 認証情報の安全な初期設定
 
